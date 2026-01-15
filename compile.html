@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Compile - Quint Visualizer</title>
+  <link rel="stylesheet" href="shared/styles.css">
+  <script src="shared/utils.js"></script>
+  <script src="shared/nav.js"></script>
+  <style>
+    .main-content {
+      display: flex;
+      flex-direction: column;
+      padding: 20px;
+      overflow-y: auto;
+    }
+
+    .declaration-card {
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      margin-bottom: 12px;
+      overflow: hidden;
+    }
+
+    .declaration-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      cursor: pointer;
+      transition: background 0.2s ease;
+    }
+
+    .declaration-header:hover {
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .declaration-name {
+      font-weight: 600;
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+    }
+
+    .declaration-type {
+      color: var(--accent-purple);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      margin-left: auto;
+    }
+
+    .declaration-doc {
+      font-size: 12px;
+      color: var(--text-secondary);
+      padding: 0 16px 12px;
+      font-style: italic;
+    }
+
+    .declaration-body {
+      display: none;
+      padding: 12px 16px;
+      border-top: 1px solid var(--border-color);
+      background: var(--bg-primary);
+    }
+
+    .declaration-card.expanded .declaration-body {
+      display: block;
+    }
+
+    .declaration-card.expanded .declaration-header {
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .declaration-card.main-entry {
+      border-color: var(--accent-blue);
+    }
+
+    .declaration-card.main-entry .declaration-header {
+      background: rgba(56, 139, 253, 0.1);
+    }
+
+    .expr-tree {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .expr-keyword {
+      color: var(--accent-purple);
+    }
+
+    .expr-opcode {
+      color: var(--accent-blue);
+    }
+
+    .expr-name {
+      color: var(--accent-orange);
+    }
+
+    .expr-value {
+      color: var(--accent-green);
+    }
+
+    .expr-param {
+      color: var(--accent-yellow);
+    }
+
+    .toggle-icon {
+      color: var(--text-secondary);
+      transition: transform 0.2s ease;
+    }
+
+    .declaration-card.expanded .toggle-icon {
+      transform: rotate(90deg);
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .section-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .section-count {
+      background: var(--bg-tertiary);
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .qualifier-groups {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+
+    .qualifier-filter {
+      padding: 6px 12px;
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      cursor: pointer;
+      font-size: 12px;
+      transition: all 0.2s ease;
+    }
+
+    .qualifier-filter:hover {
+      border-color: var(--accent-blue);
+    }
+
+    .qualifier-filter.active {
+      background: rgba(56, 139, 253, 0.2);
+      border-color: var(--accent-blue);
+      color: var(--accent-blue);
+    }
+
+    .type-effect-panel {
+      margin-top: 12px;
+      padding: 12px;
+      background: var(--bg-tertiary);
+      border-radius: 6px;
+    }
+
+    .type-effect-panel h4 {
+      font-size: 11px;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    .type-info {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--accent-purple);
+    }
+
+    .effect-info {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--accent-orange);
+    }
+
+    .main-badge {
+      background: rgba(56, 139, 253, 0.2);
+      color: var(--accent-blue);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+  <div class="page-container">
+    <div class="sidebar">
+      <h1>Compile Output</h1>
+
+      <div class="file-input">
+        <label>
+          <input type="file" accept=".json" id="json-file">
+          Load JSON file
+        </label>
+      </div>
+
+      <div id="status-indicator"></div>
+
+      <h2>Main Module</h2>
+      <div id="main-module" style="padding: 8px 0; color: var(--accent-blue); font-family: var(--font-mono);">-</div>
+
+      <h2>Modules</h2>
+      <div id="module-list" class="module-list"></div>
+
+      <h2>Statistics</h2>
+      <div id="stats">
+        <div class="stat">
+          <span class="stat-label">Modules</span>
+          <span class="stat-value" id="module-count">-</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Declarations</span>
+          <span class="stat-value" id="decl-count">-</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Types Inferred</span>
+          <span class="stat-value" id="type-count">-</span>
+        </div>
+      </div>
+
+      <div class="format-info">
+        <strong>Expected format:</strong><br>
+        <code>quint compile --out=json</code>
+      </div>
+    </div>
+
+    <div class="main-content" id="content">
+      <div class="empty-state">
+        <div class="empty-state-icon">📦</div>
+        <div class="empty-state-title">No data loaded</div>
+        <p>Load a compile output JSON file to view compiled modules</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Initialize navigation
+    QuintNav.init('compile');
+
+    let currentData = null;
+    let selectedModule = null;
+    let activeQualifiers = new Set();
+
+    QuintNav.addShareButton(() => currentData);
+
+    // Format expression
+    function formatExpr(expr, indent = 0) {
+      if (!expr || typeof expr !== 'object') {
+        return `<span class="expr-value">${expr}</span>`;
+      }
+
+      switch (expr.kind) {
+        case 'int':
+          return `<span class="expr-value">${expr.value}</span>`;
+        case 'str':
+          return `<span class="expr-value">"${expr.value}"</span>`;
+        case 'bool':
+          return `<span class="expr-value">${expr.value}</span>`;
+        case 'name':
+          return `<span class="expr-name">${expr.name}</span>`;
+        case 'app':
+          const args = (expr.args || []).map(a => formatExpr(a, indent + 1)).join(', ');
+          return `<span class="expr-opcode">${expr.opcode}</span>(${args})`;
+        case 'lambda':
+          const params = (expr.params || []).map(p => `<span class="expr-param">${p.name}</span>`).join(', ');
+          const body = formatExpr(expr.expr, indent + 1);
+          return `(${params}) => ${body}`;
+        case 'let':
+          return `<span class="expr-keyword">let</span> ${expr.opdef?.name || '?'} = ...`;
+        default:
+          return `<span class="expr-keyword">${expr.kind}</span>`;
+      }
+    }
+
+    // Get type for declaration ID
+    function getTypeForId(id, types) {
+      if (!types || !types[id]) return null;
+      return QuintUtils.formatType(types[id]);
+    }
+
+    // Get effect for declaration ID
+    function getEffectForId(id, effects) {
+      if (!effects || !effects[id]) return null;
+      return QuintUtils.formatEffect(effects[id].effect);
+    }
+
+    // Create declaration card with type/effect info
+    function createDeclarationCard(decl, types, effects, isMain) {
+      const card = document.createElement('div');
+      card.className = 'declaration-card' + (isMain ? ' main-entry' : '');
+
+      const qualInfo = QuintUtils.getQualifierInfo(decl.qualifier);
+      const typeStr = getTypeForId(decl.id, types) || (decl.typeAnnotation ? QuintUtils.formatType(decl.typeAnnotation) : '');
+      const effectStr = getEffectForId(decl.id, effects);
+
+      card.innerHTML = `
+        <div class="declaration-header">
+          <span class="toggle-icon">▶</span>
+          ${isMain ? '<span class="main-badge">main</span>' : ''}
+          <span class="badge ${qualInfo.badge}">${qualInfo.label}</span>
+          <span class="declaration-name">${decl.name}</span>
+          ${typeStr ? `<span class="declaration-type">: ${typeStr}</span>` : ''}
+        </div>
+        ${decl.doc ? `<div class="declaration-doc">${decl.doc}</div>` : ''}
+        <div class="declaration-body">
+          <div class="expr-tree">${decl.expr ? formatExpr(decl.expr) : '<span class="expr-keyword">' + decl.kind + '</span>'}</div>
+          ${typeStr || effectStr ? `
+            <div class="type-effect-panel">
+              ${typeStr ? `<h4>Inferred Type</h4><div class="type-info">${typeStr}</div>` : ''}
+              ${effectStr ? `<h4 style="margin-top: 12px;">Effect</h4><div class="effect-info">${effectStr}</div>` : ''}
+            </div>
+          ` : ''}
+        </div>
+      `;
+
+      card.querySelector('.declaration-header').onclick = () => {
+        card.classList.toggle('expanded');
+      };
+
+      return card;
+    }
+
+    // Update module list
+    function updateModuleList(modules, mainModule) {
+      const list = document.getElementById('module-list');
+      list.innerHTML = '';
+
+      modules.forEach((mod, index) => {
+        const isMainMod = mod.name === mainModule;
+        const item = document.createElement('div');
+        item.className = 'module-item' + (index === 0 ? ' active' : '');
+        if (isMainMod) item.style.borderColor = 'var(--accent-blue)';
+        item.innerHTML = `
+          <div class="module-name">${mod.name}${isMainMod ? ' <span class="main-badge">main</span>' : ''}</div>
+          <div class="module-meta">${mod.declarations?.length || 0} declarations</div>
+        `;
+        item.onclick = () => {
+          document.querySelectorAll('.module-item').forEach(el => el.classList.remove('active'));
+          item.classList.add('active');
+          selectedModule = mod;
+          renderDeclarations(mod);
+        };
+        list.appendChild(item);
+      });
+
+      if (modules.length > 0) {
+        selectedModule = modules[0];
+        renderDeclarations(modules[0]);
+      }
+    }
+
+    // Render declarations
+    function renderDeclarations(mod) {
+      const content = document.getElementById('content');
+      const declarations = mod.declarations || [];
+      const types = currentData.types || {};
+      const effects = currentData.effects || {};
+      const mainModule = currentData.main;
+
+      const qualifiers = [...new Set(declarations.map(d => d.qualifier || 'def').filter(Boolean))];
+
+      const filteredDecls = activeQualifiers.size > 0
+        ? declarations.filter(d => activeQualifiers.has(d.qualifier || 'def'))
+        : declarations;
+
+      const vars = filteredDecls.filter(d => d.kind === 'var');
+      const defs = filteredDecls.filter(d => d.kind === 'def');
+
+      content.innerHTML = `
+        <div class="section-header">
+          <span class="section-title">Module: ${mod.name}</span>
+          ${mod.name === mainModule ? '<span class="main-badge">main</span>' : ''}
+          <span class="section-count">${filteredDecls.length} declarations</span>
+        </div>
+        <div class="qualifier-groups" id="qualifier-filters"></div>
+        <div id="declarations-container"></div>
+      `;
+
+      const filtersContainer = document.getElementById('qualifier-filters');
+
+      const allFilter = document.createElement('div');
+      allFilter.className = 'qualifier-filter' + (activeQualifiers.size === 0 ? ' active' : '');
+      allFilter.textContent = 'All';
+      allFilter.onclick = () => {
+        activeQualifiers.clear();
+        renderDeclarations(mod);
+      };
+      filtersContainer.appendChild(allFilter);
+
+      qualifiers.forEach(q => {
+        const qualInfo = QuintUtils.getQualifierInfo(q);
+        const filter = document.createElement('div');
+        filter.className = 'qualifier-filter' + (activeQualifiers.has(q) ? ' active' : '');
+        filter.textContent = qualInfo.label;
+        filter.onclick = () => {
+          if (activeQualifiers.has(q)) {
+            activeQualifiers.delete(q);
+          } else {
+            activeQualifiers.add(q);
+          }
+          renderDeclarations(mod);
+        };
+        filtersContainer.appendChild(filter);
+      });
+
+      const container = document.getElementById('declarations-container');
+
+      if (vars.length > 0) {
+        const varsSection = document.createElement('div');
+        varsSection.innerHTML = `<h3 style="margin: 16px 0 8px; color: var(--text-secondary);">State Variables</h3>`;
+        vars.forEach(v => varsSection.appendChild(createDeclarationCard(v, types, effects, false)));
+        container.appendChild(varsSection);
+      }
+
+      if (defs.length > 0) {
+        const defsSection = document.createElement('div');
+        defsSection.innerHTML = `<h3 style="margin: 16px 0 8px; color: var(--text-secondary);">Definitions</h3>`;
+        defs.forEach(d => {
+          const isMain = d.name === 'q::init' || d.name === 'q::step';
+          defsSection.appendChild(createDeclarationCard(d, types, effects, isMain));
+        });
+        container.appendChild(defsSection);
+      }
+
+      if (filteredDecls.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <p>No declarations match the current filter</p>
+          </div>
+        `;
+      }
+    }
+
+    // Main visualization
+    function createVisualization(data) {
+      currentData = data;
+      QuintUtils.updateURL(data);
+
+      const modules = data.modules || [];
+      const types = data.types || {};
+      const effects = data.effects || {};
+      const mainModule = data.main || '';
+
+      document.getElementById('module-count').textContent = modules.length;
+      document.getElementById('decl-count').textContent = modules.reduce((sum, m) => sum + (m.declarations?.length || 0), 0);
+      document.getElementById('type-count').textContent = Object.keys(types).length;
+      document.getElementById('main-module').textContent = mainModule || '-';
+
+      const statusEl = document.getElementById('status-indicator');
+      statusEl.className = 'status-indicator ok';
+      statusEl.textContent = 'Compilation Successful';
+
+      updateModuleList(modules, mainModule);
+    }
+
+    // File input handler
+    document.getElementById('json-file').addEventListener('change', QuintUtils.createFileHandler(createVisualization));
+
+    // Load from URL or default file
+    const urlData = QuintUtils.getDataFromURL();
+    if (urlData) {
+      createVisualization(urlData);
+    } else {
+      fetch('compile.json')
+        .then(response => {
+          if (!response.ok) throw new Error('Not found');
+          return response.json();
+        })
+        .then(data => createVisualization(data))
+        .catch(() => console.log('No default compile.json found'));
+    }
+  </script>
+</body>
+</html>

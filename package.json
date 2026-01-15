@@ -1,0 +1,19 @@
+{
+  "name": "quint-state-visualizer",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "build": "bun run scripts/bundle-assets.ts",
+    "deploy": "bun run build && wrangler deploy",
+    "serve": "bun run index.ts"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20241112.0",
+    "@types/lz-string": "^1.5.0",
+    "wrangler": "^4.59.2"
+  },
+  "dependencies": {
+    "lz-string": "^1.5.0"
+  }
+}

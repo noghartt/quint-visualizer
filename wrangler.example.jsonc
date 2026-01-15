@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "quint-visualizer",
+  "main": "src/index.ts",
+  "compatibility_date": "2024-01-01",
+  "kv_namespaces": [
+    {
+      "binding": "kv-binding-name",
+      "id": "example-id"
+    }
+  ],
+  "build": {
+    "watch_dir": "./src",
+    "command": "bun run build"
+  }
+}

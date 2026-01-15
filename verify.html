@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Verify - Quint Visualizer</title>
+  <link rel="stylesheet" href="shared/styles.css">
+  <script src="shared/utils.js"></script>
+  <script src="shared/nav.js"></script>
+  <style>
+    .main-content {
+      display: flex;
+      flex-direction: column;
+      padding: 20px;
+      overflow-y: auto;
+    }
+
+    .verify-dashboard {
+      max-width: 900px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .status-banner {
+      padding: 40px;
+      border-radius: 16px;
+      text-align: center;
+      margin-bottom: 24px;
+    }
+
+    .status-banner.ok {
+      background: linear-gradient(135deg, rgba(63, 185, 80, 0.15), rgba(63, 185, 80, 0.05));
+      border: 2px solid var(--accent-green);
+    }
+
+    .status-banner.violation {
+      background: linear-gradient(135deg, rgba(248, 81, 73, 0.15), rgba(248, 81, 73, 0.05));
+      border: 2px solid var(--accent-red);
+    }
+
+    .status-icon {
+      font-size: 64px;
+      margin-bottom: 16px;
+    }
+
+    .status-title {
+      font-size: 28px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .status-banner.ok .status-title {
+      color: var(--accent-green);
+    }
+
+    .status-banner.violation .status-title {
+      color: var(--accent-red);
+    }
+
+    .status-subtitle {
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+
+    .info-cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .info-card {
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .info-card-value {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 4px;
+    }
+
+    .info-card-label {
+      font-size: 12px;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+    }
+
+    .invariants-section {
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 24px;
+    }
+
+    .invariants-section h3 {
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .invariant-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px;
+      background: var(--bg-primary);
+      border-radius: 8px;
+      margin-bottom: 8px;
+    }
+
+    .invariant-item:last-child {
+      margin-bottom: 0;
+    }
+
+    .invariant-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-size: 12px;
+    }
+
+    .invariant-icon.verified {
+      background: rgba(63, 185, 80, 0.2);
+      color: var(--accent-green);
+    }
+
+    .invariant-icon.violated {
+      background: rgba(248, 81, 73, 0.2);
+      color: var(--accent-red);
+    }
+
+    .invariant-name {
+      font-family: var(--font-mono);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .invariant-doc {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 4px;
+    }
+
+    .modules-section {
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .modules-section h3 {
+      margin-bottom: 16px;
+    }
+
+    .module-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      background: var(--bg-primary);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      margin: 4px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+
+    .module-chip-count {
+      background: var(--bg-tertiary);
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .counterexample-section {
+      background: rgba(248, 81, 73, 0.1);
+      border: 1px solid var(--accent-red);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 24px;
+    }
+
+    .counterexample-section h3 {
+      color: var(--accent-red);
+      margin-bottom: 12px;
+    }
+
+    .counterexample-info {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 16px;
+    }
+
+    .view-trace-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      background: var(--accent-red);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.2s ease;
+    }
+
+    .view-trace-btn:hover {
+      background: #e04a42;
+    }
+  </style>
+</head>
+<body>
+  <div class="page-container">
+    <div class="sidebar">
+      <h1>Verification</h1>
+
+      <div class="file-input">
+        <label>
+          <input type="file" accept=".json" id="json-file">
+          Load JSON file
+        </label>
+      </div>
+
+      <div id="status-indicator"></div>
+
+      <h2>Statistics</h2>
+      <div id="stats">
+        <div class="stat">
+          <span class="stat-label">Modules</span>
+          <span class="stat-value" id="module-count">-</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Invariants</span>
+          <span class="stat-value" id="invariant-count">-</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Status</span>
+          <span class="stat-value" id="verify-status">-</span>
+        </div>
+      </div>
+
+      <div class="format-info">
+        <strong>Expected format:</strong><br>
+        <code>quint verify --out=json</code>
+      </div>
+    </div>
+
+    <div class="main-content" id="content">
+      <div class="empty-state">
+        <div class="empty-state-icon">🔍</div>
+        <div class="empty-state-title">No data loaded</div>
+        <p>Load a verify output JSON file to view verification results</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Initialize navigation
+    QuintNav.init('verify');
+
+    let currentData = null;
+    QuintNav.addShareButton(() => currentData);
+
+    // Find invariants in declarations
+    function findInvariants(modules) {
+      const invariants = [];
+
+      modules.forEach(mod => {
+        (mod.declarations || []).forEach(decl => {
+          // Look for val qualifiers that look like invariants
+          // Common patterns: names containing 'invariant', 'inv', ending with 'Inv'
+          if (decl.kind === 'def' && decl.qualifier === 'val') {
+            const name = decl.name.toLowerCase();
+            if (name.includes('invariant') || name.includes('inv') ||
+                name.endsWith('inv') || name.startsWith('inv_') ||
+                decl.doc?.toLowerCase().includes('invariant')) {
+              invariants.push({
+                module: mod.name,
+                name: decl.name,
+                doc: decl.doc,
+                id: decl.id
+              });
+            }
+          }
+
+          // Also look for temporal properties (often used as invariants)
+          if (decl.qualifier === 'temporal') {
+            invariants.push({
+              module: mod.name,
+              name: decl.name,
+              doc: decl.doc,
+              id: decl.id
+            });
+          }
+        });
+      });
+
+      return invariants;
+    }
+
+    // Main visualization
+    function createVisualization(data) {
+      currentData = data;
+      QuintUtils.updateURL(data);
+
+      const modules = data.modules || [];
+      const status = data.status || 'ok';
+      const errors = data.errors || [];
+      const isViolation = status === 'violation' || errors.length > 0;
+
+      const invariants = findInvariants(modules);
+
+      // Update sidebar stats
+      document.getElementById('module-count').textContent = modules.length;
+      document.getElementById('invariant-count').textContent = invariants.length;
+      document.getElementById('verify-status').textContent = isViolation ? 'FAIL' : 'PASS';
+
+      // Update status indicator
+      const statusEl = document.getElementById('status-indicator');
+      if (isViolation) {
+        statusEl.className = 'status-indicator violation';
+        statusEl.textContent = 'Verification Failed';
+      } else {
+        statusEl.className = 'status-indicator ok';
+        statusEl.textContent = 'Verification Passed';
+      }
+
+      // Render main content
+      const content = document.getElementById('content');
+
+      const totalDecls = modules.reduce((sum, m) => sum + (m.declarations?.length || 0), 0);
+
+      content.innerHTML = `
+        <div class="verify-dashboard">
+          <div class="status-banner ${isViolation ? 'violation' : 'ok'}">
+            <div class="status-icon">${isViolation ? '✗' : '✓'}</div>
+            <div class="status-title">${isViolation ? 'Verification Failed' : 'Verification Passed'}</div>
+            <div class="status-subtitle">
+              ${isViolation
+                ? 'An invariant violation was found during model checking'
+                : 'All invariants hold for the explored state space'}
+            </div>
+          </div>
+
+          ${isViolation ? `
+            <div class="counterexample-section">
+              <h3>Counterexample Found</h3>
+              <div class="counterexample-info">
+                A trace was found that violates one or more invariants.
+                You can view the counterexample trace in the Simulate tab to understand the violation.
+              </div>
+              <button class="view-trace-btn" onclick="viewCounterexample()">
+                View Trace →
+              </button>
+            </div>
+          ` : ''}
+
+          <div class="info-cards">
+            <div class="info-card">
+              <div class="info-card-value">${modules.length}</div>
+              <div class="info-card-label">Modules</div>
+            </div>
+            <div class="info-card">
+              <div class="info-card-value">${totalDecls}</div>
+              <div class="info-card-label">Declarations</div>
+            </div>
+            <div class="info-card">
+              <div class="info-card-value">${invariants.length}</div>
+              <div class="info-card-label">Invariants</div>
+            </div>
+          </div>
+
+          ${invariants.length > 0 ? `
+            <div class="invariants-section">
+              <h3>Invariants Checked</h3>
+              ${invariants.map(inv => `
+                <div class="invariant-item">
+                  <div class="invariant-icon ${isViolation ? 'violated' : 'verified'}">
+                    ${isViolation ? '?' : '✓'}
+                  </div>
+                  <div>
+                    <div class="invariant-name">${inv.name}</div>
+                    ${inv.doc ? `<div class="invariant-doc">${inv.doc}</div>` : ''}
+                    <div class="invariant-doc">Module: ${inv.module}</div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          <div class="modules-section">
+            <h3>Verified Modules</h3>
+            <div>
+              ${modules.map(mod => `
+                <div class="module-chip">
+                  ${mod.name}
+                  <span class="module-chip-count">${mod.declarations?.length || 0} decls</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // View counterexample in simulate tab
+    window.viewCounterexample = function() {
+      // If the data contains a trace, pass it to simulate
+      if (currentData && (currentData.trace || currentData.states)) {
+        const compressed = QuintUtils.compress(currentData);
+        window.location.href = `simulate.html?s=${QuintUtils.LOCAL_PREFIX}${compressed}`;
+      } else {
+        alert('No counterexample trace available in this file');
+      }
+    };
+
+    // File input handler
+    document.getElementById('json-file').addEventListener('change', QuintUtils.createFileHandler(createVisualization));
+
+    // Load from URL or default file
+    const urlData = QuintUtils.getDataFromURL();
+    if (urlData) {
+      createVisualization(urlData);
+    } else {
+      fetch('verify.json')
+        .then(response => {
+          if (!response.ok) throw new Error('Not found');
+          return response.json();
+        })
+        .then(data => createVisualization(data))
+        .catch(() => console.log('No default verify.json found'));
+    }
+  </script>
+</body>
+</html>
