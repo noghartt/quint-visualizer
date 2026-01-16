@@ -15,13 +15,21 @@ const PAGE_STYLES = `
 .tooltip .action-badge.deposit { background: rgba(35, 134, 54, 0.2); color: #3fb950; }
 .tooltip .action-badge.withdraw { background: rgba(248, 81, 73, 0.2); color: #f85149; }
 .tooltip .nondet-info { margin-top: 8px; padding: 8px; background: #161b22; border-radius: 4px; }
-.tooltip .balance-item { display: flex; justify-content: space-between; padding: 2px 0; }
-.tooltip .balance-key { color: #8b949e; }
-.tooltip .balance-value { color: #c9d1d9; font-family: var(--font-mono); }
-.tooltip .balance-value.negative { color: #f85149; }
+.tooltip .kv-row { display: flex; justify-content: space-between; padding: 3px 0; gap: 12px; align-items: flex-start; }
+.tooltip .kv-key { color: #8b949e; flex-shrink: 0; min-width: 40px; }
+.tooltip .kv-value { color: #c9d1d9; font-family: var(--font-mono); font-size: 12px; word-break: break-word; text-align: right; }
+.tooltip .kv-value.negative { color: #f85149; }
+.tooltip .state-var-header { color: #58a6ff; font-weight: 600; font-size: 11px; margin-top: 10px; margin-bottom: 4px; padding-bottom: 2px; border-bottom: 1px solid #30363d; }
 .tooltip .violation-badge { background: rgba(248, 81, 73, 0.2); color: #f85149; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 500; margin-left: 8px; }
 .link-label { font-size: 11px; fill: #c9d1d9; pointer-events: none; font-weight: 500; }
 .node, .link, .link-label { transition: opacity 0.2s ease; }
+.legend-note { font-size: 11px; color: #8b949e; padding: 8px 12px; margin-bottom: 8px; background: rgba(139, 148, 158, 0.1); border-radius: 6px; border-left: 3px solid #8b949e; }
+.legend-note code { background: rgba(110, 118, 129, 0.4); padding: 1px 4px; border-radius: 3px; font-size: 10px; }
+.legend-item.no-filter { opacity: 0.6; cursor: default; }
+.legend-item.no-filter:hover { background: transparent; }
+.graph-notice { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(30, 35, 42, 0.95); border: 1px solid #30363d; border-radius: 8px; padding: 10px 16px; font-size: 12px; color: #8b949e; z-index: 10; display: flex; align-items: center; gap: 8px; }
+.graph-notice svg { flex-shrink: 0; }
+.graph-notice code { background: rgba(110, 118, 129, 0.4); padding: 1px 4px; border-radius: 3px; font-family: var(--font-mono); }
 `;
 
 const PAGE_SCRIPT = `
@@ -111,8 +119,14 @@ function parseITFValue(value) {
 function parseITFState(state, index) {
   const action = state['mbt::actionTaken'] || null;
   const nondetPicks = parseITFValue(state['mbt::nondetPicks']) || {};
-  const balances = parseITFValue(state.balances) || {};
-  return { id: index, label: 'S' + index, action, balances, nondetPicks, isInitial: index === 0, isViolation: false };
+  // Extract all state variables (any key not starting with 'mbt::')
+  const stateVars = {};
+  for (const [key, value] of Object.entries(state)) {
+    if (!key.startsWith('mbt::')) {
+      stateVars[key] = parseITFValue(value);
+    }
+  }
+  return { id: index, label: 'S' + index, action, stateVars, nondetPicks, isInitial: index === 0, isViolation: false };
 }
 
 function parseITFFormat(data) {
@@ -129,7 +143,7 @@ function parseITFFormat(data) {
     links.push({ source: i - 1, target: i, action: nodes[i].action, label: formatLinkLabel(nodes[i].action, nodes[i].nondetPicks) });
   }
   const actions = [...new Set(nodes.map(n => n.action).filter(Boolean))];
-  return { nodes, links, actions, isViolation };
+  return { nodes, links, actions, isViolation, hasTraceActions: actions.length > 0 };
 }
 
 function parseQuintASTValue(value) {
@@ -168,10 +182,32 @@ function parseQuintASTValue(value) {
 
 function parseQuintASTState(state, index) {
   if (state.kind !== 'app' || state.opcode !== 'Rec') {
-    return { id: index, label: 'S' + index, action: null, balances: {}, nondetPicks: {}, isInitial: index === 0, isViolation: false };
+    return { id: index, label: 'S' + index, action: null, stateVars: {}, nondetPicks: {}, isInitial: index === 0, isViolation: false };
   }
   const parsed = parseQuintASTValue(state);
-  return { id: index, label: 'S' + index, action: parsed['mbt::actionTaken'] || null, balances: parsed.balances || {}, nondetPicks: parsed['mbt::nondetPicks'] || {}, isInitial: index === 0, isViolation: false };
+  // Extract all state variables (any key not starting with 'mbt::')
+  const stateVars = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    if (!key.startsWith('mbt::')) {
+      stateVars[key] = value;
+    }
+  }
+  return { id: index, label: 'S' + index, action: parsed['mbt::actionTaken'] || null, stateVars, nondetPicks: parsed['mbt::nondetPicks'] || {}, isInitial: index === 0, isViolation: false };
+}
+
+function extractActionsFromModules(data) {
+  // Extract action definitions from modules (when mbt::actionTaken not in trace)
+  if (!data.modules || !Array.isArray(data.modules)) return [];
+  const actions = [];
+  for (const mod of data.modules) {
+    if (!mod.declarations) continue;
+    for (const decl of mod.declarations) {
+      if (decl.qualifier === 'action' && decl.name) {
+        actions.push(shortenVarName(decl.name));
+      }
+    }
+  }
+  return [...new Set(actions)];
 }
 
 function parseQuintASTFormat(data) {
@@ -187,8 +223,22 @@ function parseQuintASTFormat(data) {
   for (let i = 1; i < nodes.length; i++) {
     links.push({ source: i - 1, target: i, action: nodes[i].action, label: formatLinkLabel(nodes[i].action, nodes[i].nondetPicks) });
   }
-  const actions = [...new Set(nodes.map(n => n.action).filter(Boolean))];
-  return { nodes, links, actions, isViolation };
+  // Get actions from trace, or fall back to module definitions
+  let actions = [...new Set(nodes.map(n => n.action).filter(Boolean))];
+  const hasTraceActions = actions.length > 0;
+  if (!hasTraceActions) {
+    actions = extractActionsFromModules(data);
+  }
+  return { nodes, links, actions, isViolation, hasTraceActions };
+}
+
+function isValidSimulationData(data) {
+  // ITF format - must have states array
+  if (isITFFormat(data)) {
+    return data.states && Array.isArray(data.states) && data.states.length > 0;
+  }
+  // Quint AST trace format - must have trace array
+  return data.trace && Array.isArray(data.trace) && data.trace.length > 0;
 }
 
 function parseData(data) {
@@ -197,18 +247,65 @@ function parseData(data) {
 }
 
 function formatLinkLabel(action, nondetPicks) {
-  if (!action) return '';
-  if (!nondetPicks || (!nondetPicks.account && !nondetPicks.amount)) return action;
+  // Shorten action name if it's qualified (Module::action)
+  const shortAction = action ? shortenVarName(action) : null;
+  if (!shortAction) return '';
+  if (!nondetPicks || Object.keys(nondetPicks).length === 0) return shortAction;
+  // Format all nondetPicks values generically
   const parts = [];
-  if (nondetPicks.account) parts.push(nondetPicks.account);
-  if (nondetPicks.amount !== null && nondetPicks.amount !== undefined) parts.push(nondetPicks.amount);
-  return parts.length > 0 ? action + '(' + parts.join(', ') + ')' : action;
+  for (const [key, value] of Object.entries(nondetPicks)) {
+    if (value !== null && value !== undefined) {
+      parts.push(typeof value === 'object' ? formatValue(value) : String(value));
+    }
+  }
+  return parts.length > 0 ? shortAction + '(' + parts.join(', ') + ')' : shortAction;
 }
 
-function formatBalanceValue(value) {
+function formatValue(value, depth = 0) {
+  if (value === null || value === undefined) return '—';
   if (typeof value === 'number') return value.toString();
-  if (typeof value === 'object') return JSON.stringify(value);
+  if (typeof value === 'string') return value;
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '∅';
+    if (depth > 1) return '[' + value.length + ' items]';
+    return '[' + value.map(v => formatValue(v, depth + 1)).join(', ') + ']';
+  }
+  if (typeof value === 'object') {
+    // Handle tag/value variant records (common in Quint)
+    if ('tag' in value && 'value' in value) {
+      const tagVal = formatValue(value.value, depth + 1);
+      return value.tag + (tagVal && tagVal !== '∅' ? '(' + tagVal + ')' : '');
+    }
+    // Handle Set representation
+    if ('#set' in value && Array.isArray(value['#set'])) {
+      const items = value['#set'];
+      if (items.length === 0) return '∅';
+      return '{' + items.map(v => formatValue(v, depth + 1)).join(', ') + '}';
+    }
+    // Handle Map representation
+    if ('#map' in value && Array.isArray(value['#map'])) {
+      const entries = value['#map'];
+      if (entries.length === 0) return '∅';
+      if (depth > 0) return 'Map(' + entries.length + ')';
+      return entries.map(e => formatValue(e[0], depth + 1) + ' → ' + formatValue(e[1], depth + 1)).join(', ');
+    }
+    // Handle BigInt representation
+    if ('#bigint' in value) return value['#bigint'];
+    // Generic object - show compact
+    const keys = Object.keys(value);
+    if (keys.length === 0) return '{}';
+    if (depth > 1) return '{...}';
+    return '{' + keys.map(k => k + ': ' + formatValue(value[k], depth + 1)).join(', ') + '}';
+  }
   return String(value);
+}
+
+function shortenVarName(name) {
+  // Shorten qualified names like "Module::SubModule::varName" to just "varName"
+  if (!name || typeof name !== 'string') return name;
+  const parts = name.split('::');
+  return parts[parts.length - 1];
 }
 
 function updateStatusIndicator(isViolation) {
@@ -222,12 +319,40 @@ function updateStatusIndicator(isViolation) {
   }
 }
 
-function updateLegend(actions, isViolation) {
+function updateLegend(actions, isViolation, hasTraceActions) {
   const legendItems = document.getElementById('legend-items');
   legendItems.innerHTML = '';
   selectedActions.clear();
-  const items = [{ color: '#58a6ff', label: 'Initial state', action: 'init' }, ...actions.map(a => ({ color: getActionColor(a), label: a, action: a }))];
+
+  // Add note if actions come from module definitions (not trace)
+  if (!hasTraceActions && actions.length > 0) {
+    const note = document.createElement('div');
+    note.className = 'legend-note';
+    note.innerHTML = 'Actions defined in spec but not tracked in trace. Run with <code>--mbt</code> flag to enable action labels on transitions.';
+    legendItems.appendChild(note);
+  }
+
+  const items = [{ color: '#58a6ff', label: 'Initial state', action: 'init' }];
+  if (hasTraceActions) {
+    items.push(...actions.map(a => ({ color: getActionColor(a), label: a, action: a })));
+  }
   if (isViolation) items.push({ color: '#f85149', label: 'Violation state', action: 'violation', pulse: true });
+
+  // Add action list separately when no trace actions
+  if (!hasTraceActions && actions.length > 0) {
+    const actionListHeader = document.createElement('div');
+    actionListHeader.className = 'section-title';
+    actionListHeader.style.marginTop = '12px';
+    actionListHeader.textContent = 'Defined Actions';
+    legendItems.appendChild(actionListHeader);
+    actions.forEach(a => {
+      const div = document.createElement('div');
+      div.className = 'legend-item no-filter';
+      div.innerHTML = '<div class="legend-color" style="background: ' + getActionColor(a) + '; opacity: 0.5;"></div><span>' + a + '</span>';
+      legendItems.appendChild(div);
+    });
+  }
+
   items.forEach(item => {
     const div = document.createElement('div');
     div.className = 'legend-item';
@@ -238,13 +363,28 @@ function updateLegend(actions, isViolation) {
       else { selectedActions.add(item.action); div.classList.add('selected'); }
       updateNodeOpacity();
     };
-    legendItems.appendChild(div);
+    // Insert state items at the beginning, before the note
+    if (legendItems.firstChild && legendItems.firstChild.className === 'legend-note') {
+      legendItems.insertBefore(div, legendItems.firstChild);
+    } else {
+      legendItems.insertBefore(div, legendItems.firstChild);
+    }
   });
 }
 
-function updateActionStats(links, actions) {
+function updateActionStats(links, actions, hasTraceActions) {
   const actionStats = document.getElementById('action-stats');
   actionStats.innerHTML = '';
+  if (!hasTraceActions) {
+    // No per-transition action data
+    if (actions.length > 0) {
+      const stat = document.createElement('div');
+      stat.className = 'stat';
+      stat.innerHTML = '<span class="stat-label">Defined actions</span><span class="stat-value">' + actions.length + '</span>';
+      actionStats.appendChild(stat);
+    }
+    return;
+  }
   actions.forEach(action => {
     const count = links.filter(l => l.action === action).length;
     const stat = document.createElement('div');
@@ -269,20 +409,41 @@ function updateNodeOpacity() {
   }
 }
 
+function isSpecialITFValue(value) {
+  // Check if value is a special ITF representation (#set, #map, #bigint, tag/value)
+  if (!value || typeof value !== 'object') return false;
+  return '#set' in value || '#map' in value || '#bigint' in value || ('tag' in value && 'value' in value);
+}
+
 function buildTooltipHTML(d) {
   let html = '<h3>State ' + d.id + (d.isViolation ? '<span class="violation-badge">VIOLATION</span>' : '') + '</h3>';
-  if (d.action) { html += '<div class="section-title">Action</div><span class="badge badge-blue">' + d.action + '</span>'; }
-  if (d.nondetPicks && (d.nondetPicks.account || d.nondetPicks.amount !== null)) {
+  if (d.action) { html += '<div class="section-title">Action</div><span class="badge badge-blue">' + shortenVarName(d.action) + '</span>'; }
+  // Display all nondetPicks generically
+  if (d.nondetPicks && Object.keys(d.nondetPicks).length > 0) {
     html += '<div class="nondet-info">';
-    if (d.nondetPicks.account) html += '<div class="balance-item"><span class="balance-key">account</span><span class="balance-value">' + d.nondetPicks.account + '</span></div>';
-    if (d.nondetPicks.amount !== null && d.nondetPicks.amount !== undefined) html += '<div class="balance-item"><span class="balance-key">amount</span><span class="balance-value">' + d.nondetPicks.amount + '</span></div>';
+    for (const [key, value] of Object.entries(d.nondetPicks)) {
+      if (value !== null && value !== undefined) {
+        html += '<div class="kv-row"><span class="kv-key">' + shortenVarName(key) + '</span><span class="kv-value">' + formatValue(value) + '</span></div>';
+      }
+    }
     html += '</div>';
   }
-  if (d.balances && Object.keys(d.balances).length > 0) {
-    html += '<div class="section-title">Balances</div>';
-    for (const [account, balance] of Object.entries(d.balances)) {
-      const isNegative = typeof balance === 'number' && balance < 0;
-      html += '<div class="balance-item"><span class="balance-key">' + account + '</span><span class="balance-value' + (isNegative ? ' negative' : '') + '">' + formatBalanceValue(balance) + '</span></div>';
+  // Display all state variables generically
+  if (d.stateVars && Object.keys(d.stateVars).length > 0) {
+    html += '<div class="section-title">State</div>';
+    for (const [varName, varValue] of Object.entries(d.stateVars)) {
+      const shortName = shortenVarName(varName);
+      // Check if it's a plain object that should show nested (not special ITF values or arrays)
+      if (typeof varValue === 'object' && varValue !== null && !Array.isArray(varValue) && !isSpecialITFValue(varValue)) {
+        // For map/record types, show nested key-value pairs
+        html += '<div class="state-var-header">' + shortName + '</div>';
+        for (const [k, v] of Object.entries(varValue)) {
+          html += '<div class="kv-row"><span class="kv-key">' + k + '</span><span class="kv-value">' + formatValue(v) + '</span></div>';
+        }
+      } else {
+        // For primitive types, arrays, or special ITF values, show inline
+        html += '<div class="kv-row"><span class="kv-key">' + shortName + '</span><span class="kv-value">' + formatValue(varValue) + '</span></div>';
+      }
     }
   }
   return html;
@@ -294,17 +455,31 @@ function createVisualization(data) {
   // Hide the Load Example button once data is loaded
   var exampleBtn = document.getElementById('load-example');
   if (exampleBtn) exampleBtn.style.display = 'none';
-  const { nodes, links, actions, isViolation } = parseData(data);
+  const { nodes, links, actions, isViolation, hasTraceActions } = parseData(data);
   document.getElementById('state-count').textContent = nodes.length;
   document.getElementById('transition-count').textContent = links.length;
   updateStatusIndicator(isViolation);
-  updateActionStats(links, actions);
-  updateLegend(actions, isViolation);
+  updateActionStats(links, actions, hasTraceActions);
+  updateLegend(actions, isViolation, hasTraceActions);
   const svg = d3.select('#graph-svg');
   const container = document.getElementById('graph');
   const width = container.clientWidth;
   const height = container.clientHeight;
   svg.selectAll('*').remove();
+
+  // Remove any existing graph notice
+  const existingNotice = container.querySelector('.graph-notice');
+  if (existingNotice) existingNotice.remove();
+
+  // Add notice when action data is not available
+  if (!hasTraceActions && actions.length > 0) {
+    const notice = document.createElement('div');
+    notice.className = 'graph-notice';
+    notice.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="#8b949e"><path d="M8 1.5a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM0 8a8 8 0 1116 0A8 8 0 010 8zm6.5-.25A.75.75 0 017.25 7h1a.75.75 0 01.75.75v2.75h.25a.75.75 0 010 1.5h-2a.75.75 0 010-1.5h.25v-2h-.25a.75.75 0 01-.75-.75zM8 6a1 1 0 100-2 1 1 0 000 2z"/></svg>' +
+      '<span>Action labels unavailable. Run Quint with <code>--mbt</code> to track actions per transition.</span>';
+    container.appendChild(notice);
+  }
+
   if (nodes.length === 0) return;
   const nodeRadius = 20;
   const horizontalSpacing = 100;
@@ -403,6 +578,15 @@ document.getElementById('json-file').addEventListener('change', async function(e
       if (targetPage !== 'simulate') {
         const result = await QuintUtils.createShortURL(data);
         if (result && result.url) { window.location.href = result.url; return; }
+        // Fallback: redirect to correct page with compressed data in URL
+        const compressed = QuintUtils.compress(data);
+        window.location.href = '/' + targetPage + '?s=local:' + compressed;
+        return;
+      }
+      // Validate that the data has actual simulation trace
+      if (!isValidSimulationData(data)) {
+        alert('This file does not contain simulation trace data. Expected ITF format with states array or Quint output with trace array.');
+        return;
       }
       createVisualization(data);
     } catch (err) {
@@ -448,6 +632,13 @@ document.getElementById('load-example').addEventListener('click', async function
     if (targetPage !== 'simulate') {
       const result = await QuintUtils.createShortURL(data);
       if (result && result.url) { window.location.href = result.url; return; }
+      const compressed = QuintUtils.compress(data);
+      window.location.href = '/' + targetPage + '?s=local:' + compressed;
+      return;
+    }
+    if (!isValidSimulationData(data)) {
+      alert('Example file does not contain valid simulation data.');
+      return;
     }
     createVisualization(data);
   } catch (err) {
@@ -500,12 +691,37 @@ renderFileSelector();
 if (window.__PRELOADED_DATA__) {
   try {
     const data = QuintUtils.decompress(window.__PRELOADED_DATA__);
-    if (data) createVisualization(data);
+    if (data) {
+      if (!isValidSimulationData(data)) {
+        // Redirect to correct page
+        const format = QuintUtils.detectFormat(data);
+        const targetPage = QuintUtils.getPageForFormat(format);
+        if (targetPage !== 'simulate') {
+          const compressed = QuintUtils.compress(data);
+          window.location.href = '/' + targetPage + '?s=local:' + compressed;
+        } else {
+          console.error('Data does not contain valid simulation trace');
+        }
+      } else {
+        createVisualization(data);
+      }
+    }
   } catch (e) { console.error('Failed to load preloaded data:', e); }
 } else {
   const urlData = QuintUtils.getDataFromURL();
   if (urlData) {
-    createVisualization(urlData);
+    if (!isValidSimulationData(urlData)) {
+      const format = QuintUtils.detectFormat(urlData);
+      const targetPage = QuintUtils.getPageForFormat(format);
+      if (targetPage !== 'simulate') {
+        const compressed = QuintUtils.compress(urlData);
+        window.location.href = '/' + targetPage + '?s=local:' + compressed;
+      } else {
+        console.error('URL data does not contain valid simulation trace');
+      }
+    } else {
+      createVisualization(urlData);
+    }
   } else {
     fetch('itf.json').then(r => { if (!r.ok) throw new Error('Not found'); return r.json(); })
       .then(data => createVisualization(data))
